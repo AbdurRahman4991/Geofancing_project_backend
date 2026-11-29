@@ -40,6 +40,10 @@ use App\Http\Controllers\Api\Report\EmployeeRegistrationReportController;
 use App\Http\Controllers\Api\TourPlanController;
 use App\Http\Controllers\Api\Approval\ApprovalController;
 use App\Http\Controllers\Api\Approval\ApprovalWorkflowController;
+use App\Http\Controllers\Api\ModuleController;
+use App\Http\Controllers\Api\MenuController;
+use App\Http\Controllers\Api\MenuPermissionController;
+use App\Http\Controllers\Api\CompanyModuleController;
 
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
@@ -72,6 +76,10 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::post('/tour-plans/{tourPlan}/reject', [TourPlanController::class, 'reject']);
     Route::post('/tour-plans/{tourPlan}/cancel', [TourPlanController::class, 'cancel']);
     Route::apiResource('approval-workflows', ApprovalWorkflowController::class);
+    Route::apiResource('modules', ModuleController::class);
+    Route::apiResource('menus', MenuController::class);
+    Route::apiResource('menu-permissions', MenuPermissionController::class);
+    Route::apiResource('company-modules', CompanyModuleController::class);
     Route::get('/approvals/pending', [ApprovalController::class, 'pending']);
     Route::get('/approvals/{id}/history', [ApprovalController::class, 'history']);
     Route::get('/approvals/{id}', [ApprovalController::class, 'show']);
