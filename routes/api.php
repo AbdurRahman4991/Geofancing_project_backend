@@ -45,6 +45,10 @@ use App\Http\Controllers\Api\ModuleController;
 use App\Http\Controllers\Api\MenuController;
 use App\Http\Controllers\Api\MenuPermissionController;
 use App\Http\Controllers\Api\CompanyModuleController;
+use App\Http\Controllers\Api\Organization\SectionController;
+use App\Http\Controllers\Api\Organization\DivisionController;
+use App\Http\Controllers\Api\Organization\NatureOfEmploymentController;
+use App\Http\Controllers\Api\Organization\BusinessUnitController;
 
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
@@ -96,6 +100,10 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::apiResource('geofences', GeofenceController::class);    
     Route::apiResource('employees', EmployeeController::class);
     Route::apiResource('departments', DepartmentController::class);
+    Route::apiResource('sections', SectionController::class);
+    Route::apiResource('divisions', DivisionController::class);
+    Route::apiResource('business-units', BusinessUnitController::class);
+    Route::apiResource('nature-of-employments', NatureOfEmploymentController::class);
     Route::apiResource('designations', DesignationController::class);
     Route::apiResource('categories', CategoryController::class);
     Route::apiResource('sub-categories', SubCategoryController::class);
