@@ -11,6 +11,14 @@ class CompanySeeder extends Seeder
     {
         $companies = [
 
+            [
+                'company_name' => 'Super Admin Company',
+                'email'        => 'info@superadmin.com',
+                'phone'        => '01711000002',
+                'address'      => 'Dhka, Uttar, Bangladesh',                
+                'status'       => 'Active',
+                'verified'     => 'Yes',
+            ],
 
             [
                 'company_name' => 'Green Farm Limited',

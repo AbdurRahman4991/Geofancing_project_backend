@@ -13,16 +13,16 @@ class Employee extends Model
         'company_id',
         'phone',
         'status',
-        'nature_of_employment',
+        'nature_of_employment_id',
         'department_id',
         'unit_id',
         'date_of_joining',
         'division_id',
         'designation_id',
-        'reporting_person',
+        'reporting_person_id',
         'email',
         'dob',
-        'section_info',
+        'section_id',
     ];
 
     public function company()

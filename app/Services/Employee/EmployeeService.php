@@ -129,19 +129,19 @@ public function index(Request $request)
 
             'phone' => 'required|string|max:20',
             'status' => 'required|in:active,inactive,terminated',
-            'nature_of_employment' => 'required|string',
+            'nature_of_employment_id' => 'required|string',
 
-            'department' => 'nullable|string|max:255',
-            'unit' => 'nullable|string|max:255',
-            'division' => 'nullable|string|max:255',
-            'designation' => 'nullable|string|max:255',
-            'reporting_person' => 'nullable|string|max:255',
+            'department_id' => 'nullable|string|max:255',
+            'unit_id' => 'nullable|string|max:255',
+            'division_id' => 'nullable|string|max:255',
+            'designation_id' => 'nullable|string|max:255',
+            'reporting_person_id' => 'nullable|string|max:255',
 
             'date_of_joining' => 'required|date',
 
             'email' => 'nullable|email',
             'dob' => 'nullable|date',
-            'section_info' => 'nullable|string|max:255',
+            'section_id' => 'nullable|string|max:255',
         ]);
 
         return Employee::create($data);
@@ -254,16 +254,16 @@ public function index(Request $request)
                 'company_id' => 'required|integer|exists:companies,id',
                 'phone' => 'nullable|string|max:255',
                 'status' => 'required|in:active,inactive,terminated',
-                'nature_of_employment' => 'nullable|string|max:255',
-                'department' => 'nullable|string|max:255',
-                'unit' => 'nullable|string|max:255',
+                'nature_of_employment_id' => 'nullable|integer|exists:nature_of_employments,id',
+                'department_id' => 'nullable|integer|exists:departments',
+                'unit_id' => 'nullable|integer|exists:business_units',
                 'date_of_joining' => 'nullable|date',
-                'division' => 'nullable|string|max:255',
-                'designation' => 'nullable|string|max:255',
-                'reporting_person' => 'nullable|string|max:255',
+                'division_id' => 'nullable|integer|exists:divisions',
+                'designation_id' => 'nullable|integer|exists:designations',
+                'reporting_person_id' => 'nullable|integer|exists:users',
                 'email' => 'nullable|email|max:255',
                 'dob' => 'nullable|date',
-                'section_info' => 'nullable|string|max:255',
+                'section_id' => 'nullable|integer|exists:sections',
             ]);
 
             if ($validator->fails()) {
@@ -321,16 +321,16 @@ public function index(Request $request)
                 'company_id' => 'sometimes|nullable|exists:companies,id',
                 'phone' => 'sometimes|required|string|max:20',
                 'status' => 'sometimes|required|in:active,inactive,terminated',
-                'nature_of_employment' => 'sometimes|required|string',
-                'department' => 'sometimes|nullable|string|max:255',
-                'unit' => 'sometimes|nullable|string|max:255',
-                'division' => 'sometimes|nullable|string|max:255',
-                'designation' => 'sometimes|nullable|string|max:255',
-                'reporting_person' => 'sometimes|nullable|string|max:255',
+                'nature_of_employment_id' => 'sometimes|required|integer|exists:nature_of_employments',
+                'department_id' => 'sometimes|nullable|integer|exists:departments',
+                'unit_id' => 'sometimes|nullable|integer|exists:buisness_units',
+                'division_id' => 'sometimes|nullable|integer|exists:divisions',
+                'designation_id' => 'sometimes|nullable|integer|exists:designations',
+                'reporting_person_id' => 'sometimes|nullable|integer|exists:users',
                 'date_of_joining' => 'sometimes|required|date',
                 'email' => 'sometimes|nullable|email',
                 'dob' => 'sometimes|nullable|date',
-                'section_info' => 'sometimes|nullable|string|max:255',
+                'section_id' => 'sometimes|nullable|integer|exists:sections',
             ]);
 
         $employee->update($data);

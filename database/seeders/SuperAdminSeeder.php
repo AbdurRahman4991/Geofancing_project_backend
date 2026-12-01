@@ -60,13 +60,13 @@ class SuperAdminSeeder extends Seeder
                 'name' => 'Super Admin',
                 'phone' => '01814874980',
                 'status' => 'active',
-                'nature_of_employment' => 'permanent',
+                'nature_of_employment_id' => 'permanent',
                 'department_id' => 'Management',
                 'unit_id' => 'Head Office',
                 'date_of_joining' => now()->format('Y-m-d'),
                 'division_id' => 'Dhaka',
                 'designation_id' => 'Super Admin',
-                'reporting_person' => null,
+                'reporting_person_id' => null,
             ]
         );
 

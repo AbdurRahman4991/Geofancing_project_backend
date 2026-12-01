@@ -27,13 +27,13 @@ return new class extends Migration
 
         // New fields you required
         $table->string('status')->default('active');         // active, inactive, terminated
-        $table->string('nature_of_employment')->nullable();             // permanent / contract / part-time
+        $table->string('nature_of_employment_id')->nullable();             // permanent / contract / part-time
         $table->string('department_id')->nullable();
         $table->string('unit_id')->nullable();
         $table->date('date_of_joining')->nullable();
         $table->string('division_id')->nullable();
         $table->string('designation_id')->nullable();
-        $table->string('reporting_person')->nullable();
+        $table->string('reporting_person_id')->nullable();
         $table->string('email')->nullable();
         $table->date('dob')->nullable();
         $table->string('section_id')->nullable();
