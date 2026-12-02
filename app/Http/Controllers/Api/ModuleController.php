@@ -77,9 +77,9 @@ class ModuleController extends Controller
     private function authorizeAction(string $action): void
     {
         abort_unless(
-            auth()->user()?->hasAnyRole(['Super-Admin', 'super-admin']),
+            auth()->user()?->can('module.' . $action),
             403,
-            'Only Super Admin can ' . $action . ' modules.'
+            'You do not have permission to ' . $action . ' modules.'
         );
     }
 }
