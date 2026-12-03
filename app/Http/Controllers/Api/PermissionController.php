@@ -46,7 +46,7 @@ class PermissionController extends Controller
 
         $permission = Permission::create([
             'name' => $request->name,
-            'guard_name' => 'sanctum', // অথবা web
+            'guard_name' => 'sanctum', 
         ]);
 
         return response()->json([

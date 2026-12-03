@@ -19,7 +19,7 @@ class MenuPermissionController extends Controller
     public function store(Request $request)
     {
         $this->authorizeSuperAdmin('create');
-        return response()->json(['message' => 'Permission assigned to menu successfully.', 'data' => $this->service->store($request)], 201);
+        return response()->json(['message' => 'Permissions assigned to menu successfully.', 'data' => $this->service->store($request)], 201);
     }
 
     public function show(int $menuPermission)

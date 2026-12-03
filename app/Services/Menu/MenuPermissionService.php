@@ -34,12 +34,28 @@ class MenuPermissionService
         return $query->paginate(min(max($request->integer('per_page', 15), 1), 100))->withQueryString();
     }
 
-    public function store(Request $request): MenuPermission
+    public function store(Request $request)
     {
         $data = $this->validatedData($request);
-        $this->ensurePairIsUnique($data['menu_id'], $data['permission_id']);
+        $permissionIds = $data['permission_ids'] ?? [$data['permission_id']];
+        $now = now();
 
-        return MenuPermission::create($data)->load(['menu.module', 'permission']);
+        DB::transaction(function () use ($data, $permissionIds, $now): void {
+            $rows = collect($permissionIds)->map(fn (int $permissionId) => [
+                'menu_id' => $data['menu_id'],
+                'permission_id' => $permissionId,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ])->all();
+
+            // The unique(menu_id, permission_id) constraint makes retries safe.
+            DB::table('menu_permissions')->insertOrIgnore($rows);
+        });
+
+        return MenuPermission::with(['menu.module', 'permission'])
+            ->where('menu_id', $data['menu_id'])
+            ->whereIn('permission_id', $permissionIds)
+            ->get();
     }
 
     public function show(int $id): MenuPermission
@@ -68,10 +84,17 @@ class MenuPermissionService
     {
         $required = $partial ? 'sometimes' : 'required';
 
-        return $request->validate([
+        $rules = [
             'menu_id' => [$required, 'integer', 'exists:menus,id'],
-            'permission_id' => [$required, 'integer', 'exists:permissions,id'],
-        ]);
+            'permission_id' => [$partial ? 'sometimes' : 'required_without:permission_ids', 'integer', 'exists:permissions,id'],
+        ];
+
+        if (!$partial) {
+            $rules['permission_ids'] = ['required_without:permission_id', 'array', 'min:1'];
+            $rules['permission_ids.*'] = ['integer', 'distinct', 'exists:permissions,id'];
+        }
+
+        return $request->validate($rules);
     }
 
     private function ensurePairIsUnique(int $menuId, int $permissionId, ?int $ignoreId = null): void
