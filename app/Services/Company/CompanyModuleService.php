@@ -5,6 +5,8 @@ namespace App\Services\Company;
 use App\Models\CompanyModule;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Collection;
 use Illuminate\Validation\ValidationException;
 
 class CompanyModuleService
@@ -33,9 +35,31 @@ class CompanyModuleService
         return $query->paginate(min(max($request->integer('per_page', 15), 1), 100))->withQueryString();
     }
 
-    public function store(Request $request): CompanyModule
+    public function store(Request $request): CompanyModule|Collection
     {
         $data = $this->validatedData($request);
+
+        if (isset($data['module_ids'])) {
+            $moduleIds = array_map('intval', $data['module_ids']);
+            $existingIds = CompanyModule::query()
+                ->where('company_id', $data['company_id'])
+                ->whereIn('module_id', $moduleIds)
+                ->pluck('module_id')
+                ->map(fn ($id) => (int) $id)
+                ->all();
+
+            if ($existingIds !== []) {
+                throw ValidationException::withMessages([
+                    'module_ids' => 'One or more modules are already assigned to the selected company: ' . implode(', ', $existingIds),
+                ]);
+            }
+
+            return DB::transaction(fn () => collect($moduleIds)->map(fn (int $moduleId) =>
+                CompanyModule::create(['company_id' => $data['company_id'], 'module_id' => $moduleId])
+                    ->load(['company', 'module'])
+            ));
+        }
+
         $this->ensurePairIsUnique($data['company_id'], $data['module_id']);
 
         return CompanyModule::create($data)->load(['company', 'module']);
@@ -69,7 +93,9 @@ class CompanyModuleService
 
         return $request->validate([
             'company_id' => [$required, 'integer', 'exists:companies,id'],
-            'module_id' => [$required, 'integer', 'exists:modules,id'],
+            'module_id' => [$partial ? 'sometimes' : 'required_without:module_ids', 'integer', 'exists:modules,id'],
+            'module_ids' => [$partial ? 'sometimes' : 'required_without:module_id', 'array', 'min:1'],
+            'module_ids.*' => ['required', 'integer', 'distinct', 'exists:modules,id'],
         ]);
     }
 
