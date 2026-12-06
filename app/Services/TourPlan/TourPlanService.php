@@ -84,7 +84,7 @@ class TourPlanService
         abort_unless(in_array($plan->status, ['draft', 'rejected'], true), 409, 'This tour plan cannot be submitted in its current status.');
         DB::transaction(function () use ($actor, $plan) {
             $requester = User::query()->where('company_id', $plan->company_id)->findOrFail($plan->user_id);
-            $this->approvalService->submitForApproval((int) $plan->company_id, 'tour_plan', (int) $plan->id, $requester);
+            $this->approvalService->submitForApproval((int) $plan->company_id, 'FFM', (int) $plan->id, $requester);
             $plan->update(['status' => 'pending', 'reviewed_by' => null, 'reviewed_at' => null, 'review_note' => null]);
         });
         return $this->loadPlan($plan->fresh(), false);
@@ -113,7 +113,7 @@ class TourPlanService
     private function pendingApprovalFor(User $actor, TourPlan $plan)
     {
         $query = \App\Models\ApprovalRequest::query()->where('company_id', $plan->company_id)
-            ->where('module', 'tour_plan')->where('document_id', $plan->id)->where('status', 'pending')->latest('id');
+            ->whereIn('module', ['FFM', 'tour_plan'])->where('document_id', $plan->id)->where('status', 'pending')->latest('id');
         $approval = $query->firstOrFail();
         $actorCompanyId = $actor->company_id ?? $actor->employee?->company_id;
         abort_unless((int) $actorCompanyId === (int) $plan->company_id || $this->isSuperAdmin($actor), 404);
@@ -127,8 +127,15 @@ class TourPlanService
         abort_unless(in_array($plan->status, ['draft', 'pending', 'rejected'], true), 409, 'This tour plan cannot be cancelled in its current status.');
         if ($plan->status === 'pending') {
             $approval = \App\Models\ApprovalRequest::query()->where('company_id', $plan->company_id)
-                ->where('module', 'tour_plan')->where('document_id', $plan->id)->where('status', 'pending')->latest('id')->firstOrFail();
-            $this->approvalService->cancelForRequester($approval->id, $actor);
+                ->whereIn('module', ['FFM', 'tour_plan'])->where('document_id', $plan->id)->where('status', 'pending')->latest('id')->first();
+
+            if ($approval) {
+                $this->approvalService->cancelForRequester($approval->id, $actor);
+            } else {
+                // A pending plan can outlive its approval request after manual data changes.
+                // Only its owner may cancel it in that state.
+                abort_unless((int) $plan->user_id === (int) $actor->id, 403, 'Only the plan owner can cancel a plan without a pending approval request.');
+            }
         }
         $plan->update(['status' => 'cancelled']);
         return $this->loadPlan($plan->fresh(), false);

@@ -12,7 +12,7 @@ class MenuService
 {
     public function index(Request $request)
     {
-        $query = Menu::query()->with(['module:id,name,code', 'parent:id,name,code'])
+        $query = Menu::query()->with(['module:id,name,code,sort_order', 'parent:id,name,code'])
             ->orderBy('sort_order')->orderBy('name');
 
         if ($request->filled('module_id')) {
@@ -29,7 +29,7 @@ class MenuService
                 ->orWhere('route', 'like', "%{$search}%"));
         }
 
-        return $query->paginate(min(max($request->integer('per_page', 15), 1), 100))->withQueryString();
+        return $query->paginate(min(max($request->integer('per_page', 10), 1), 100))->withQueryString();
     }
 
     public function store(Request $request): Menu

@@ -48,10 +48,19 @@ class MenuController extends Controller
 
     private function authorizeAction(string $action): void
     {
-        abort_unless(
-            auth()->user()?->hasAnyRole(['Super-Admin', 'super-admin']),
-            403,
-            'Only Super Admin can ' . $action . ' menus.'
-        );
+        $user = auth()->user();
+        $isSuperAdmin = $user?->hasAnyRole(['Super-Admin', 'super-admin']) ?? false;
+
+        if ($action === 'view') {
+            abort_unless(
+                $isSuperAdmin || $user?->can('menu.view'),
+                403,
+                'You do not have permission to view menus.'
+            );
+
+            return;
+        }
+
+        abort_unless($isSuperAdmin, 403, 'Only Super Admin can ' . $action . ' menus.');
     }
 }

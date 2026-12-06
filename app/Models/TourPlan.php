@@ -40,6 +40,6 @@ class TourPlan extends Model
 
     public function approvalRequests(): HasMany
     {
-        return $this->hasMany(ApprovalRequest::class, 'document_id')->where('module', 'tour_plan')->latest('id');
+        return $this->hasMany(ApprovalRequest::class, 'document_id')->whereIn('module', ['FFM', 'tour_plan'])->latest('id');
     }
 }

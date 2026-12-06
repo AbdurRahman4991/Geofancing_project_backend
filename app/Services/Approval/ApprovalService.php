@@ -18,10 +18,19 @@ class ApprovalService
     public function createApprovalRequest(int $companyId, string $module, int $documentId, User $requester): ApprovalRequest
     {
         return DB::transaction(function () use ($companyId, $module, $documentId, $requester) {
-            if (ApprovalRequest::query()->where('company_id', $companyId)->where('module', $module)->where('document_id', $documentId)->where('status', 'pending')->exists()) {
+            $moduleAliases = in_array($module, ['FFM', 'tour_plan'], true) ? ['FFM', 'tour_plan'] : [$module];
+            if (ApprovalRequest::query()->where('company_id', $companyId)->whereIn('module', $moduleAliases)->where('document_id', $documentId)->where('status', 'pending')->exists()) {
                 throw ValidationException::withMessages(['approval' => 'This document already has an active approval request.']);
             }
-            $workflow = ApprovalWorkflow::query()->where('company_id', $companyId)->where('module', $module)->where('is_active', true)->with('steps')->first();
+            // Tour Plan belongs to the Field Force Management (FFM) module.
+            // Legacy callers may still pass the former tour_plan key.
+            $workflowModules = $module === 'tour_plan' ? ['FFM'] : [$module];
+            $workflow = ApprovalWorkflow::query()
+                ->where('company_id', $companyId)
+                ->whereIn('module', $workflowModules)
+                ->where('is_active', true)
+                ->with('steps')
+                ->first();
             if (!$workflow || $workflow->steps->isEmpty()) {
                 throw ValidationException::withMessages(['workflow' => 'No active approval workflow is configured for this module and company.']);
             }
@@ -123,12 +132,19 @@ class ApprovalService
     public function cancelForRequester(int $id, User $requester): ApprovalRequest
     {
         return DB::transaction(function () use ($id, $requester) {
-            $approval = ApprovalRequest::query()->where('company_id', $this->companyId($requester))->lockForUpdate()->findOrFail($id);
+            $approval = ApprovalRequest::query()->lockForUpdate()->findOrFail($id);
+            $requesterCompanyId = $requester->company_id ?? $requester->employee?->company_id;
+            $isSuperAdmin = $requester->hasAnyRole(['Super-Admin', 'super-admin']);
+            abort_unless(
+                $isSuperAdmin || (int) $requesterCompanyId === (int) $approval->company_id,
+                404
+            );
             abort_unless((int) $approval->requested_by === (int) $requester->id && $approval->status === 'pending', 403, 'Only the requester can cancel a pending approval.');
             $step = $approval->steps()->where('step_order', $approval->current_step)->lockForUpdate()->firstOrFail();
             abort_unless($step->status === 'pending', 409, 'This approval step can no longer be cancelled.');
             $step->update(['status' => 'cancelled', 'action_by' => $requester->id, 'action_at' => now(), 'remarks' => 'Cancelled by requester.']);
             $approval->update(['status' => 'cancelled', 'completed_at' => now()]);
+            $this->syncTourPlanStatus($approval, 'cancelled', (int) $requester->id, 'Cancelled by requester.');
             $approval->refresh();
             $approval->setRelation('steps', $approval->steps()->where('step_order', '<=', $approval->current_step)->get());
             return $approval;
@@ -146,6 +162,7 @@ class ApprovalService
             $step->update(['status' => $action, 'action_by' => $user->id, 'action_at' => now(), 'remarks' => $remarks]);
             if ($action === 'rejected') {
                 $approval->update(['status' => 'rejected', 'completed_at' => now()]);
+                $this->syncTourPlanStatus($approval, 'rejected', (int) $user->id, $remarks);
                 $this->notifyUsers([(int) $approval->requested_by], $approval, 'rejected');
             } else {
                 $next = $approval->steps()->where('step_order', '>', $approval->current_step)->orderBy('step_order')->lockForUpdate()->first();
@@ -155,6 +172,7 @@ class ApprovalService
                     $this->notifyUsers($next->assigned_approver_ids, $approval, 'pending');
                 } else {
                     $approval->update(['status' => 'approved', 'completed_at' => now()]);
+                    $this->syncTourPlanStatus($approval, 'approved', (int) $user->id, $remarks);
                     $this->notifyUsers([(int) $approval->requested_by], $approval, 'approved');
                 }
             }
@@ -227,9 +245,27 @@ class ApprovalService
         }
     }
 
+    private function syncTourPlanStatus(ApprovalRequest $approval, string $status, int $actorId, ?string $remarks): void
+    {
+        if (!in_array($approval->module, ['FFM', 'tour_plan'], true)) {
+            return;
+        }
+
+        \App\Models\TourPlan::query()
+            ->where('company_id', $approval->company_id)
+            ->whereKey($approval->document_id)
+            ->update([
+                'status' => $status,
+                'reviewed_by' => $actorId,
+                'reviewed_at' => now(),
+                'review_note' => $remarks,
+                'updated_at' => now(),
+            ]);
+    }
+
     private function attachDocument(ApprovalRequest $approval): ApprovalRequest
     {
-        if ($approval->module === 'tour_plan') {
+        if (in_array($approval->module, ['FFM', 'tour_plan'], true)) {
             $document = \App\Models\TourPlan::query()->where('company_id', $approval->company_id)
                 ->with(['employee:id,name,email', 'creator:id,name', 'stops.geofence:id,firm_name,address,latitude,longitude'])
                 ->find($approval->document_id);
