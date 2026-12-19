@@ -121,6 +121,8 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::get('invoices', [DeliveryDocumentController::class, 'invoices']);
     Route::get('invoices/{id}', [DeliveryDocumentController::class, 'showInvoice']);
     Route::post('delivery-challans/{challanId}/invoice', [DeliveryDocumentController::class, 'createInvoice']);
+    Route::get('invoices/{invoiceId}/payments', [DeliveryDocumentController::class, 'payments']);
+    Route::post('invoices/{invoiceId}/payments', [DeliveryDocumentController::class, 'recordPayment']);
     Route::post('employees/sync', [EmployeeController::class, 'syncEmployees']);   
     Route::apiResource('permissions', PermissionController::class);
     Route::get('permission-groups', [PermissionController::class, 'grouped']);  

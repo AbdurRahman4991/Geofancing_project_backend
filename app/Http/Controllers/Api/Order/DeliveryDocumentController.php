@@ -46,6 +46,18 @@ class DeliveryDocumentController extends Controller
         return response()->json(['message' => 'Invoice created successfully', 'data' => $this->documents->createInvoice($request, $challanId)], 201);
     }
 
+    public function payments(Request $request, int $invoiceId)
+    {
+        $this->authorizeAction('view');
+        return response()->json(['data' => $this->documents->payments($request, $invoiceId)]);
+    }
+
+    public function recordPayment(Request $request, int $invoiceId)
+    {
+        $this->authorizeAction('create');
+        return response()->json(['message' => 'Invoice payment recorded successfully', 'data' => $this->documents->recordPayment($request, $invoiceId)], 201);
+    }
+
     private function authorizeAction(string $action): void
     {
         abort_unless(auth()->user()?->can('order.' . $action), 403, 'You do not have permission to ' . $action . ' delivery documents.');

@@ -149,6 +149,48 @@ class DeliveryDocumentService
         });
     }
 
+    public function payments(Request $request, int $invoiceId)
+    {
+        $invoice = $this->invoiceQuery($this->companyId($request))->findOrFail($invoiceId);
+        return $invoice->payments()->with('receivedBy:id,name')->orderByDesc('payment_date')->orderByDesc('id')->paginate(50);
+    }
+
+    public function recordPayment(Request $request, int $invoiceId): Invoice
+    {
+        $data = $request->validate([
+            'amount' => ['required', 'numeric', 'gt:0', 'decimal:0,2'],
+            'payment_date' => ['sometimes', 'date'],
+            'payment_method' => ['required', 'string', 'in:cash,bank_transfer,mobile_banking,card,cheque,other'],
+            'reference_number' => ['nullable', 'string', 'max:255'],
+            'notes' => ['nullable', 'string', 'max:5000'],
+        ]);
+        $companyId = $this->companyId($request);
+
+        return DB::transaction(function () use ($request, $data, $invoiceId, $companyId) {
+            $invoice = $this->invoiceQuery($companyId)->lockForUpdate()->findOrFail($invoiceId);
+            $amount = (float) $data['amount'];
+            $balance = round((float) $invoice->total - (float) $invoice->paid_amount, 2);
+            if ($amount > $balance) {
+                throw ValidationException::withMessages(['amount' => ['Payment cannot exceed the outstanding balance of ' . number_format($balance, 2) . '.']]);
+            }
+
+            $invoice->payments()->create([
+                'received_by' => $request->user()->id,
+                'amount' => number_format($amount, 2, '.', ''),
+                'payment_date' => $data['payment_date'] ?? now()->toDateString(),
+                'payment_method' => $data['payment_method'],
+                'reference_number' => $data['reference_number'] ?? null,
+                'notes' => $data['notes'] ?? null,
+            ]);
+
+            $invoice->paid_amount = round((float) $invoice->paid_amount + $amount, 2);
+            $invoice->status = $invoice->paid_amount >= $invoice->total ? 'paid' : 'partial';
+            $invoice->save();
+
+            return $invoice->load(['challan.order.geofence:id,firm_name,address', 'items.product:id,product_name', 'payments.receivedBy:id,name']);
+        });
+    }
+
     private function orderQuery(int $companyId): Builder
     {
         $accessible = $this->hierarchyAccess->accessibleGeofences()->where('geofences.company_id', $companyId)->select('geofences.id');
