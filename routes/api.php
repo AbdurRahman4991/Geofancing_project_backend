@@ -33,6 +33,7 @@ use App\Http\Controllers\Api\CountryHierarchy\CountryHiearchyLevelController;
 use App\Http\Controllers\Api\CountryHierarchy\CountryHiearchyNodeController;
 use App\Http\Controllers\Api\Order\OrderController;
 use App\Http\Controllers\Api\Order\DeliveryDocumentController;
+use App\Http\Controllers\Api\Order\SalesReturnController;
 use App\Http\Controllers\Api\Market\MarketVisitController;
 use App\Http\Controllers\Api\Market\MarketGeographyNodeAssignController;
 use App\Http\Controllers\Api\Report\MarketVisitReport;
@@ -125,6 +126,9 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::post('delivery-challans/{challanId}/invoice', [DeliveryDocumentController::class, 'createInvoice']);
     Route::get('invoices/{invoiceId}/payments', [DeliveryDocumentController::class, 'payments']);
     Route::post('invoices/{invoiceId}/payments', [DeliveryDocumentController::class, 'recordPayment']);
+    Route::get('sales-returns', [SalesReturnController::class, 'index']);
+    Route::get('sales-returns/{id}', [SalesReturnController::class, 'show']);
+    Route::post('invoices/{invoiceId}/sales-returns', [SalesReturnController::class, 'store']);
     Route::post('employees/sync', [EmployeeController::class, 'syncEmployees']);   
     Route::apiResource('permissions', PermissionController::class);
     Route::get('permission-groups', [PermissionController::class, 'grouped']);  

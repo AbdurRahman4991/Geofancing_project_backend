@@ -112,6 +112,8 @@ class PermissionSeeder extends Seeder
             'role.edit',	
             'role.update',	
             'role.view',	
+			'sales-return.create',
+			'sales-return.view',
             'sub-category.create',	
             'sub-category.edit',	
             'sub-category.update',	

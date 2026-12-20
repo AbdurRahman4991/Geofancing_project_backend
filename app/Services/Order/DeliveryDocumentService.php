@@ -192,7 +192,7 @@ class DeliveryDocumentService
         return DB::transaction(function () use ($request, $data, $invoiceId, $companyId) {
             $invoice = $this->invoiceQuery($companyId)->lockForUpdate()->findOrFail($invoiceId);
             $amount = (float) $data['amount'];
-            $balance = round((float) $invoice->total - (float) $invoice->paid_amount, 2);
+            $balance = round((float) $invoice->total - (float) $invoice->returned_amount - (float) $invoice->paid_amount, 2);
             if ($amount > $balance) {
                 throw ValidationException::withMessages(['amount' => ['Payment cannot exceed the outstanding balance of ' . number_format($balance, 2) . '.']]);
             }
@@ -207,7 +207,7 @@ class DeliveryDocumentService
             ]);
 
             $invoice->paid_amount = round((float) $invoice->paid_amount + $amount, 2);
-            $invoice->status = $invoice->paid_amount >= $invoice->total ? 'paid' : 'partial';
+            $invoice->status = ((float) $invoice->paid_amount + (float) $invoice->returned_amount) >= (float) $invoice->total ? 'paid' : 'partial';
             $invoice->save();
 
             return $invoice->load(['challan.order.geofence:id,firm_name,address', 'items.product:id,product_name', 'payments.receivedBy:id,name']);
