@@ -5,6 +5,8 @@ namespace App\Services\Order;
 use App\Models\DeliveryChallan;
 use App\Models\Invoice;
 use App\Models\Order;
+use App\Models\ProductStock;
+use App\Models\Warehouse;
 use App\Services\Hierarchy\HierarchyAccessService;
 use App\Traits\ScopesCompanyAccess;
 use Illuminate\Database\Eloquent\Builder;
@@ -22,20 +24,21 @@ class DeliveryDocumentService
     public function challans(Request $request)
     {
         return $this->challanQuery($this->companyId($request))
-            ->with(['order.geofence:id,firm_name,address', 'items.product:id,product_name', 'invoice'])
+            ->with(['order.geofence:id,firm_name,address', 'warehouse:id,warehouse_name', 'items.product:id,product_name', 'invoice'])
             ->latest()->paginate(min(max($request->integer('per_page', 10), 1), 100))->withQueryString();
     }
 
     public function challan(Request $request, int $id): DeliveryChallan
     {
         return $this->challanQuery($this->companyId($request))
-            ->with(['order.geofence:id,firm_name,address', 'items.product:id,product_name', 'invoice'])
+            ->with(['order.geofence:id,firm_name,address', 'warehouse:id,warehouse_name', 'items.product:id,product_name', 'invoice'])
             ->findOrFail($id);
     }
 
     public function createChallan(Request $request, int $orderId): DeliveryChallan
     {
         $data = $request->validate([
+            'warehouse_id' => ['required', 'integer', 'exists:warehouses,id'],
             'challan_date' => ['sometimes', 'date'],
             'receiver_name' => ['nullable', 'string', 'max:255'],
             'vehicle_number' => ['nullable', 'string', 'max:100'],
@@ -47,6 +50,10 @@ class DeliveryDocumentService
         $companyId = $this->companyId($request);
 
         return DB::transaction(function () use ($request, $data, $orderId, $companyId) {
+            if (!Warehouse::query()->where('company_id', $companyId)->whereKey($data['warehouse_id'])->exists()) {
+                throw ValidationException::withMessages(['warehouse_id' => 'The selected warehouse does not belong to this company.']);
+            }
+
             $order = $this->orderQuery($companyId)->with('items')->lockForUpdate()->findOrFail($orderId);
             if (!in_array($order->status, ['confirmed', 'processing', 'completed', 'delivered'], true)) {
                 throw ValidationException::withMessages(['order_id' => 'Only confirmed or processing orders can be delivered.']);
@@ -55,6 +62,7 @@ class DeliveryDocumentService
             $challan = DeliveryChallan::create([
                 'company_id' => $companyId,
                 'order_id' => $order->id,
+                'warehouse_id' => $data['warehouse_id'],
                 'created_by' => $request->user()->id,
                 'challan_number' => 'DC-' . now()->format('Ymd') . '-' . Str::upper(Str::random(8)),
                 'challan_date' => $data['challan_date'] ?? now()->toDateString(),
@@ -77,13 +85,28 @@ class DeliveryDocumentService
                 if ($alreadyDelivered + (float) $item['quantity'] > (float) $orderedItem->quantity) {
                     throw ValidationException::withMessages(['items' => 'Delivered quantity cannot exceed the remaining ordered quantity.']);
                 }
+                $stock = ProductStock::query()
+                    ->where('company_id', $companyId)
+                    ->where('warehouse_id', $data['warehouse_id'])
+                    ->where('product_id', (int) $item['product_id'])
+                    ->lockForUpdate()
+                    ->first();
+
+                if (!$stock) {
+                    throw ValidationException::withMessages(['items' => 'No stock record exists for product ID ' . $item['product_id'] . ' in the selected warehouse.']);
+                }
+
+                $availableQuantity = (float) $stock->quantity - (float) $stock->reserved_quantity;
+                if ((float) $item['quantity'] > $availableQuantity) {
+                    throw ValidationException::withMessages(['items' => 'Insufficient available stock for product ID ' . $item['product_id'] . '.']);
+                }
+
                 $challan->items()->create(['product_id' => $item['product_id'], 'quantity' => $item['quantity']]);
+                $stock->quantity = round((float) $stock->quantity - (float) $item['quantity'], 3);
+                $stock->save();
             }
 
-            // TODO: Call the .NET inventory service here to issue only delivered quantities.
-            // Stock modification is intentionally skipped until the inventory microservice is connected.
-
-            return $challan->load(['order.geofence:id,firm_name,address', 'items.product:id,product_name']);
+            return $challan->load(['order.geofence:id,firm_name,address', 'warehouse:id,warehouse_name', 'items.product:id,product_name']);
         });
     }
 

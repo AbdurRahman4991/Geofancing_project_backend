@@ -4,6 +4,7 @@ namespace App\Services\Product;
 
 use App\Models\Product;
 use App\Models\ProductStock;
+use App\Models\Warehouse;
 use App\Traits\ScopesCompanyAccess;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Http\Request;
@@ -16,7 +17,7 @@ class ProductStockService
     public function index(Request $request)
     {
         $query = $this->companyQuery($this->companyId($request))
-            ->with(['product:id,company_id,product_name,unit_id', 'product.unit:id,unit_name,short_name']);
+            ->with(['product:id,company_id,product_name,unit_id', 'product.unit:id,unit_name,short_name', 'warehouse:id,company_id,warehouse_name']);
 
         if ($request->filled('search')) {
             $search = $request->string('search')->trim()->toString();
@@ -42,6 +43,7 @@ class ProductStockService
         $companyId = $this->companyId($request);
         $data = $this->validatedData($request, $companyId);
         $this->assertProductBelongsToCompany($companyId, (int) $data['product_id']);
+        $this->assertWarehouseBelongsToCompany($companyId, (int) $data['warehouse_id']);
         $this->assertUniqueProductWarehouse($companyId, (int) $data['product_id'], (int) $data['warehouse_id']);
         $this->assertReservedQuantityDoesNotExceedStock(
             (float) $data['quantity'],
@@ -49,13 +51,13 @@ class ProductStockService
         );
 
         return ProductStock::create($data + ['company_id' => $companyId])
-            ->load(['product:id,company_id,product_name,unit_id', 'product.unit:id,unit_name,short_name']);
+            ->load(['product:id,company_id,product_name,unit_id', 'product.unit:id,unit_name,short_name', 'warehouse:id,company_id,warehouse_name']);
     }
 
     public function show(Request $request, int $id): ProductStock
     {
         return $this->companyQuery($this->companyId($request))
-            ->with(['product:id,company_id,product_name,unit_id', 'product.unit:id,unit_name,short_name'])
+            ->with(['product:id,company_id,product_name,unit_id', 'product.unit:id,unit_name,short_name', 'warehouse:id,company_id,warehouse_name'])
             ->findOrFail($id);
     }
 
@@ -69,11 +71,12 @@ class ProductStockService
         $quantity = (float) ($data['quantity'] ?? $stock->quantity);
         $reservedQuantity = (float) ($data['reserved_quantity'] ?? $stock->reserved_quantity);
         $this->assertProductBelongsToCompany($companyId, $productId);
+        $this->assertWarehouseBelongsToCompany($companyId, $warehouseId);
         $this->assertUniqueProductWarehouse($companyId, $productId, $warehouseId, $stock->id);
         $this->assertReservedQuantityDoesNotExceedStock($quantity, $reservedQuantity);
         $stock->update($data);
 
-        return $stock->refresh()->load(['product:id,company_id,product_name,unit_id', 'product.unit:id,unit_name,short_name']);
+        return $stock->refresh()->load(['product:id,company_id,product_name,unit_id', 'product.unit:id,unit_name,short_name', 'warehouse:id,company_id,warehouse_name']);
     }
 
     public function destroy(Request $request, int $id): void
@@ -89,7 +92,7 @@ class ProductStockService
                 'integer',
                 'exists:products,id',
             ],
-            'warehouse_id' => [$stock ? 'sometimes' : 'required', 'integer', 'min:1'],
+            'warehouse_id' => [$stock ? 'sometimes' : 'required', 'integer', 'exists:warehouses,id'],
             'quantity' => [$stock ? 'sometimes' : 'required', 'numeric', 'min:0', 'max:999999999.999'],
             'reserved_quantity' => ['sometimes', 'numeric', 'min:0', 'max:999999999.999'],
             'reorder_level' => ['sometimes', 'numeric', 'min:0', 'max:999999999.999'],
@@ -126,6 +129,15 @@ class ProductStockService
         if (!Product::query()->where('company_id', $companyId)->whereKey($productId)->exists()) {
             throw ValidationException::withMessages([
                 'product_id' => 'The selected product does not belong to this company.',
+            ]);
+        }
+    }
+
+    private function assertWarehouseBelongsToCompany(int $companyId, int $warehouseId): void
+    {
+        if (!Warehouse::query()->where('company_id', $companyId)->whereKey($warehouseId)->exists()) {
+            throw ValidationException::withMessages([
+                'warehouse_id' => 'The selected warehouse does not belong to this company.',
             ]);
         }
     }

@@ -25,6 +25,7 @@ use App\Http\Controllers\Api\Product\UnitController;
 use App\Http\Controllers\Api\Product\ProductController;
 use App\Http\Controllers\Api\Product\ProductStockController;
 use App\Http\Controllers\Api\Product\ProductPriceController;
+use App\Http\Controllers\Api\Product\WarehouseController;
 use App\Http\Controllers\Api\Hierarchy\EmployeeHierarchyAssignController;
 use App\Http\Controllers\Api\Hierarchy\HierarchyLevelController;
 use App\Http\Controllers\Api\Hierarchy\HierarchyNodeController;
@@ -113,6 +114,7 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::apiResource('products', ProductController::class);
     Route::get('catalog', [ProductController::class, 'catalog']);
     Route::apiResource('product-stocks', ProductStockController::class);
+    Route::apiResource('warehouses', WarehouseController::class);
     Route::apiResource('product-prices', ProductPriceController::class);
     Route::apiResource('orders', OrderController::class);
     Route::get('delivery-challans', [DeliveryDocumentController::class, 'challans']);
