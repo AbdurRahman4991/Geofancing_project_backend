@@ -121,11 +121,13 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::apiResource('orders', OrderController::class);
     Route::get('delivery-challans', [DeliveryDocumentController::class, 'challans']);
     Route::get('delivery-challans/{id}', [DeliveryDocumentController::class, 'showChallan']);
+    Route::get('delivery-challans/{id}/print', [DeliveryDocumentController::class, 'printChallan']);
     Route::post('orders/{orderId}/delivery-challans', [DeliveryDocumentController::class, 'createChallan']);
     Route::get('invoices', [DeliveryDocumentController::class, 'invoices']);
     Route::get('customers/ledger', [CustomerLedgerController::class, 'index']);
     Route::get('customers/{customerId}/ledger', [CustomerLedgerController::class, 'show']);
     Route::get('invoices/{id}', [DeliveryDocumentController::class, 'showInvoice']);
+    Route::get('invoices/{id}/print', [DeliveryDocumentController::class, 'printInvoice']);
     Route::post('delivery-challans/{challanId}/invoice', [DeliveryDocumentController::class, 'createInvoice']);
     Route::get('invoices/{invoiceId}/payments', [DeliveryDocumentController::class, 'payments']);
     Route::post('invoices/{invoiceId}/payments', [DeliveryDocumentController::class, 'recordPayment']);
