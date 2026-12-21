@@ -113,14 +113,24 @@ class DeliveryDocumentService
     public function invoices(Request $request)
     {
         return $this->invoiceQuery($this->companyId($request))
-            ->with(['challan.order.geofence:id,firm_name,address', 'items.product:id,product_name'])
+            ->with([
+                'challan.order.geofence:id,firm_name,address',
+                'items.product:id,product_name',
+                'salesReturns:id,invoice_id,return_number,return_date,return_amount,reason',
+                'salesReturns.items.product:id,product_name',
+            ])
             ->latest()->paginate(min(max($request->integer('per_page', 10), 1), 100))->withQueryString();
     }
 
     public function invoice(Request $request, int $id): Invoice
     {
         return $this->invoiceQuery($this->companyId($request))
-            ->with(['challan.order.geofence:id,firm_name,address', 'items.product:id,product_name'])
+            ->with([
+                'challan.order.geofence:id,firm_name,address',
+                'items.product:id,product_name',
+                'salesReturns:id,invoice_id,return_number,return_date,return_amount,reason',
+                'salesReturns.items.product:id,product_name',
+            ])
             ->findOrFail($id);
     }
 
@@ -216,19 +226,19 @@ class DeliveryDocumentService
 
     private function orderQuery(int $companyId): Builder
     {
-        $accessible = $this->hierarchyAccess->accessibleGeofences()->where('geofences.company_id', $companyId)->select('geofences.id');
+        $accessible = $this->hierarchyAccess->accessibleGeofencesForCompany($companyId)->select('geofences.id');
         $query = Order::query()->where('orders.company_id', $companyId)->whereIn('orders.geofence_id', $accessible);
         return $this->scopeToCurrentCompany($query);
     }
 
     private function challanQuery(int $companyId): Builder
     {
-        return DeliveryChallan::query()->where('company_id', $companyId)->whereHas('order', fn (Builder $q) => $q->whereIn('geofence_id', $this->hierarchyAccess->accessibleGeofences()->where('geofences.company_id', $companyId)->select('geofences.id')));
+        return DeliveryChallan::query()->where('company_id', $companyId)->whereHas('order', fn (Builder $q) => $q->whereIn('geofence_id', $this->hierarchyAccess->accessibleGeofencesForCompany($companyId)->select('geofences.id')));
     }
 
     private function invoiceQuery(int $companyId): Builder
     {
-        return Invoice::query()->where('company_id', $companyId)->whereHas('challan.order', fn (Builder $q) => $q->whereIn('geofence_id', $this->hierarchyAccess->accessibleGeofences()->where('geofences.company_id', $companyId)->select('geofences.id')));
+        return Invoice::query()->where('company_id', $companyId)->whereHas('challan.order', fn (Builder $q) => $q->whereIn('geofence_id', $this->hierarchyAccess->accessibleGeofencesForCompany($companyId)->select('geofences.id')));
     }
 
     private function companyId(Request $request): int

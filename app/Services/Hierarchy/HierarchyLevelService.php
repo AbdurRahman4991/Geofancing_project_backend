@@ -9,10 +9,11 @@ use Illuminate\Validation\ValidationException;
 
 class HierarchyLevelService
 {
+    public function __construct(private readonly HierarchyAccessService $hierarchyAccess) {}
+
     public function paginate(int $companyId, array $filters = [])
     {
-        return HierarchyLevel::query()
-            ->where('company_id', $companyId)
+        return $this->accessibleLevels($companyId)
             ->withCount('nodes')
             ->when(array_key_exists('is_active', $filters), fn ($query) => $query->where('is_active', filter_var($filters['is_active'], FILTER_VALIDATE_BOOLEAN)))
             ->when(!empty($filters['search']), fn ($query) => $query->where('name', 'like', '%' . $filters['search'] . '%'))
@@ -23,7 +24,7 @@ class HierarchyLevelService
 
     public function find(int $companyId, int $id): HierarchyLevel
     {
-        return HierarchyLevel::where('company_id', $companyId)
+        return $this->accessibleLevels($companyId)
             ->withCount('nodes')
             ->findOrFail($id);
     }
@@ -76,5 +77,15 @@ class HierarchyLevelService
                 ->ignore($level?->id)],
             'is_active' => ['sometimes', 'boolean'],
         ])->validate();
+    }
+
+    private function accessibleLevels(int $companyId)
+    {
+        $user = auth()->user();
+        $query = HierarchyLevel::query()->where('hierarchy_levels.company_id', $companyId);
+        if (!$user || (!$user->hasRole('Super-Admin') && !$user->hasAnyRole(['Company Admin', 'admin']))) {
+            $query->whereHas('nodes', fn ($nodes) => $this->hierarchyAccess->applyHierarchyNodeAccess($nodes, $companyId));
+        }
+        return $query;
     }
 }

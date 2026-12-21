@@ -10,10 +10,11 @@ use Illuminate\Validation\ValidationException;
 
 class HierarchyNodeService
 {
+    public function __construct(private readonly HierarchyAccessService $hierarchyAccess) {}
+
     public function paginate(int $companyId, array $filters = [])
     {
-        return HierarchyNode::query()
-            ->forCompany($companyId)
+        return $this->hierarchyAccess->applyHierarchyNodeAccess(HierarchyNode::query(), $companyId)
             ->with(['level:id,name,level_order', 'parent:id,name,hierarchy_level_id'])
             ->when(isset($filters['hierarchy_level_id']), fn ($query) => $query->where('hierarchy_level_id', $filters['hierarchy_level_id']))
             ->when(array_key_exists('parent_id', $filters), fn ($query) => $filters['parent_id'] === null || $filters['parent_id'] === ''
@@ -28,7 +29,7 @@ class HierarchyNodeService
 
     public function find(int $companyId, int $id): HierarchyNode
     {
-        return HierarchyNode::forCompany($companyId)
+        return $this->hierarchyAccess->applyHierarchyNodeAccess(HierarchyNode::query(), $companyId)
             ->with(['level', 'parent'])
             ->findOrFail($id);
     }
@@ -95,7 +96,8 @@ class HierarchyNodeService
             return;
         }
 
-        $parent = HierarchyNode::forCompany($companyId)->with('level:id,level_order')->find((int) $parentId);
+        $parent = $this->hierarchyAccess->applyHierarchyNodeAccess(HierarchyNode::query(), $companyId)
+            ->with('level:id,level_order')->find((int) $parentId);
         if (!$parent) {
             throw ValidationException::withMessages([
                 'parent_id' => 'The selected parent node does not belong to this company.',

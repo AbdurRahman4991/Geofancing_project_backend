@@ -12,6 +12,8 @@ use Illuminate\Validation\ValidationException;
 
 class EmployeeHierarchyAssignmentService
 {
+    public function __construct(private readonly HierarchyAccessService $hierarchyAccess) {}
+
     /**
      * Get all employee hierarchy assignments
      */
@@ -278,22 +280,7 @@ class EmployeeHierarchyAssignmentService
             ]);
         }
 
-        $actor = auth()->user();
-        if (!$actor || $actor->hasRole('Super-Admin') || $actor->hasAnyRole(['Company Admin', 'admin'])) {
-            return;
-        }
-
-        $actorCompanyId = $actor->company_id ?? $actor->employee?->company_id;
-        $actorNodeIds = EmployeeHierarchyAssignment::query()
-            ->where('user_id', $actor->id)
-            ->where('company_id', $actorCompanyId)
-            ->where('is_current', true)
-            ->whereNotNull('hierarchy_node_id')
-            ->pluck('hierarchy_node_id');
-        $accessibleNodeIds = $actorNodeIds->flatMap(fn ($rootId) =>
-            $this->hierarchyNodeBranchIds((int) $actorCompanyId, (int) $rootId)
-        )->unique()->all();
-        if (!in_array((int) $nodeId, $accessibleNodeIds, true)) {
+        if (!$this->hierarchyAccess->canAccessHierarchyNode((int) $companyId, (int) $nodeId)) {
             throw ValidationException::withMessages([
                 'hierarchy_node_id' => 'The selected hierarchy node is outside your hierarchy access.',
             ]);
@@ -302,53 +289,7 @@ class EmployeeHierarchyAssignmentService
 
     private function scopeForCurrentUser(Builder $query): Builder
     {
-        $user = auth()->user();
-        if (!$user) {
-            return $query->whereRaw('1 = 0');
-        }
-        if ($user->hasRole('Super-Admin')) {
-            return $query;
-        }
-
-        $companyId = $user->company_id ?? $user->employee?->company_id;
-        if (!$companyId) {
-            return $query->whereRaw('1 = 0');
-        }
-        $query->where('company_id', $companyId);
-        if ($user->hasAnyRole(['Company Admin', 'admin'])) {
-            return $query;
-        }
-
-        $currentNodeIds = EmployeeHierarchyAssignment::query()
-            ->where('user_id', $user->id)
-            ->where('company_id', $companyId)
-            ->where('is_current', true)
-            ->whereNotNull('hierarchy_node_id')
-            ->pluck('hierarchy_node_id');
-        if ($currentNodeIds->isEmpty()) {
-            return $query->whereRaw('1 = 0');
-        }
-
-        $accessibleNodeIds = $currentNodeIds->flatMap(fn ($rootId) =>
-            $this->hierarchyNodeBranchIds((int) $companyId, (int) $rootId)
-        )->unique()->all();
-
-        return $query->whereIn('hierarchy_node_id', $accessibleNodeIds);
-    }
-
-    /** @return int[] */
-    private function hierarchyNodeBranchIds(int $companyId, int $nodeId): array
-    {
-        $nodeIds = [$nodeId];
-        $frontier = $nodeIds;
-        while ($frontier !== []) {
-            $children = HierarchyNode::forCompany((int) $companyId)
-                ->whereIn('parent_id', $frontier)
-                ->pluck('id')->map(fn ($id) => (int) $id)->all();
-            $frontier = array_values(array_diff($children, $nodeIds));
-            $nodeIds = array_merge($nodeIds, $frontier);
-        }
-        return $nodeIds;
+        return $this->hierarchyAccess->applyAssignmentAccess($query);
     }
 
     private function assertCompanyAccess(int $targetCompanyId): void

@@ -130,7 +130,7 @@ class SalesReturnService
         return Invoice::query()->where('company_id', $companyId)
             ->whereHas('challan.order', fn (Builder $query) => $query->whereIn(
                 'geofence_id',
-                $this->hierarchyAccess->accessibleGeofences()->where('geofences.company_id', $companyId)->select('geofences.id')
+                $this->hierarchyAccess->accessibleGeofencesForCompany($companyId)->select('geofences.id')
             ));
     }
 
@@ -139,7 +139,7 @@ class SalesReturnService
         return SalesReturn::query()->where('company_id', $companyId)
             ->whereHas('invoice.challan.order', fn (Builder $query) => $query->whereIn(
                 'geofence_id',
-                $this->hierarchyAccess->accessibleGeofences()->where('geofences.company_id', $companyId)->select('geofences.id')
+                $this->hierarchyAccess->accessibleGeofencesForCompany($companyId)->select('geofences.id')
             ));
     }
 

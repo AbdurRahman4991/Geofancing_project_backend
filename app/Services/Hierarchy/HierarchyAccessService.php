@@ -105,6 +105,57 @@ class HierarchyAccessService
         return $query->whereIn('geofences.hierarchy_node_id', $nodeIds);
     }
 
+    /** Restrict hierarchy node queries to the current user's assigned branches. */
+    public function applyHierarchyNodeAccess(Builder $query, int $companyId): Builder
+    {
+        $user = Auth::user();
+        $query->where('company_id', $companyId);
+        if (!$user || (!$user->hasRole('Super-Admin') && !$user->hasAnyRole(['Company Admin', 'admin']))) {
+            $assignments = $this->currentAssignments()->filter(fn ($assignment) => (int) $assignment->company_id === $companyId);
+            if ($assignments->isEmpty()) {
+                return $query->whereRaw('1 = 0');
+            }
+            $nodeIds = $assignments->flatMap(fn ($assignment) =>
+                $this->hierarchyNodeBranchIds($companyId, (int) $assignment->hierarchy_node_id)
+            )->unique()->all();
+            $query->whereIn('hierarchy_nodes.id', $nodeIds);
+        }
+        return $query;
+    }
+
+    public function canAccessHierarchyNode(int $companyId, int $nodeId): bool
+    {
+        return $this->applyHierarchyNodeAccess(HierarchyNode::query(), $companyId)->whereKey($nodeId)->exists();
+    }
+
+    /** Restrict assignment records to the current user's company and hierarchy branches. */
+    public function applyAssignmentAccess(Builder $query): Builder
+    {
+        $user = Auth::user();
+        if (!$user) {
+            return $query->whereRaw('1 = 0');
+        }
+        if ($user->hasRole('Super-Admin')) {
+            return $query;
+        }
+        $companyId = $user->company_id ?? $user->employee?->company_id;
+        if (!$companyId) {
+            return $query->whereRaw('1 = 0');
+        }
+        $query->where('company_id', $companyId);
+        if ($user->hasAnyRole(['Company Admin', 'admin'])) {
+            return $query;
+        }
+        $assignments = $this->currentAssignments()->filter(fn ($assignment) => (int) $assignment->company_id === (int) $companyId);
+        if ($assignments->isEmpty()) {
+            return $query->whereRaw('1 = 0');
+        }
+        $nodeIds = $assignments->flatMap(fn ($assignment) =>
+            $this->hierarchyNodeBranchIds((int) $companyId, (int) $assignment->hierarchy_node_id)
+        )->unique()->all();
+        return $query->whereIn('hierarchy_node_id', $nodeIds);
+    }
+
     /** Check whether a specific Geofence is accessible. */
     public function canAccessGeofence(Geofence $geofence, ?EmployeeHierarchyAssignment $assignment = null): bool
     {
@@ -125,6 +176,12 @@ class HierarchyAccessService
     public function accessibleGeofences(?EmployeeHierarchyAssignment $assignment = null): Builder
     {
         return $this->applyGeofenceAccess(Geofence::query(), $assignment);
+    }
+
+    /** Get current user's accessible customers within one company. */
+    public function accessibleGeofencesForCompany(int $companyId): Builder
+    {
+        return $this->accessibleGeofences()->where('geofences.company_id', $companyId);
     }
 
     /** Get current user's hierarchy information. */

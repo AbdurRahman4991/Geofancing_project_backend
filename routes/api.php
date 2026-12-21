@@ -34,6 +34,7 @@ use App\Http\Controllers\Api\CountryHierarchy\CountryHiearchyNodeController;
 use App\Http\Controllers\Api\Order\OrderController;
 use App\Http\Controllers\Api\Order\DeliveryDocumentController;
 use App\Http\Controllers\Api\Order\SalesReturnController;
+use App\Http\Controllers\Api\Order\CustomerLedgerController;
 use App\Http\Controllers\Api\Market\MarketVisitController;
 use App\Http\Controllers\Api\Market\MarketGeographyNodeAssignController;
 use App\Http\Controllers\Api\Report\MarketVisitReport;
@@ -122,6 +123,8 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::get('delivery-challans/{id}', [DeliveryDocumentController::class, 'showChallan']);
     Route::post('orders/{orderId}/delivery-challans', [DeliveryDocumentController::class, 'createChallan']);
     Route::get('invoices', [DeliveryDocumentController::class, 'invoices']);
+    Route::get('customers/ledger', [CustomerLedgerController::class, 'index']);
+    Route::get('customers/{customerId}/ledger', [CustomerLedgerController::class, 'show']);
     Route::get('invoices/{id}', [DeliveryDocumentController::class, 'showInvoice']);
     Route::post('delivery-challans/{challanId}/invoice', [DeliveryDocumentController::class, 'createInvoice']);
     Route::get('invoices/{invoiceId}/payments', [DeliveryDocumentController::class, 'payments']);
