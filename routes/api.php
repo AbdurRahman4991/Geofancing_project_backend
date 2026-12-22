@@ -42,6 +42,7 @@ use App\Http\Controllers\Api\Report\AttendanceReportController;
 use App\Http\Controllers\Api\Report\OrderReportController;
 use App\Http\Controllers\Api\Report\MonthlyPerformanceController;
 use App\Http\Controllers\Api\Report\EmployeeRegistrationReportController;
+use App\Http\Controllers\Api\Report\CustomerLedgerReportController;
 use App\Http\Controllers\Api\TourPlanController;
 use App\Http\Controllers\Api\Approval\ApprovalController;
 use App\Http\Controllers\Api\Approval\ApprovalWorkflowController;
@@ -157,6 +158,7 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::get('/report-orders', [OrderReportController::class, 'index']);    
     Route::get('/reports/monthly-performance', [MonthlyPerformanceController::class, 'index']);
     Route::get('/reports/employee',[EmployeeRegistrationReportController::class, 'index']);
+    Route::get('/reports/customer-ledger', [CustomerLedgerReportController::class, 'index']);
           
 });
 
