@@ -54,6 +54,9 @@ use App\Http\Controllers\Api\Organization\SectionController;
 use App\Http\Controllers\Api\Organization\DivisionController;
 use App\Http\Controllers\Api\Organization\NatureOfEmploymentController;
 use App\Http\Controllers\Api\Organization\BusinessUnitController;
+use App\Http\Controllers\Api\MealManagementModule\MealTypeController;
+use App\Http\Controllers\Api\MealManagementModule\MealMenuController;
+use App\Http\Controllers\Api\MealManagementModule\MealBookingController;
 
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
@@ -108,6 +111,14 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::apiResource('sections', SectionController::class);
     Route::apiResource('divisions', DivisionController::class);
     Route::apiResource('business-units', BusinessUnitController::class);
+    Route::apiResource('meal-types', MealTypeController::class);
+    Route::apiResource('meal-menus', MealMenuController::class);
+    Route::get('meal-bookings', [MealBookingController::class, 'index']);
+    Route::get('meal-bookings/options', [MealBookingController::class, 'options']);
+    Route::post('meal-bookings/month/confirm', [MealBookingController::class, 'confirmMonth']);
+    Route::post('meal-bookings/day', [MealBookingController::class, 'bookDay']);
+    Route::delete('meal-bookings/subscription', [MealBookingController::class, 'disableMonthly']);
+    Route::patch('meal-bookings/{id}/cancel', [MealBookingController::class, 'cancel']);
     Route::apiResource('nature-of-employments', NatureOfEmploymentController::class);
     Route::apiResource('designations', DesignationController::class);
     Route::apiResource('categories', CategoryController::class);
@@ -161,5 +172,3 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::get('/reports/customer-ledger', [CustomerLedgerReportController::class, 'index']);
           
 });
-
-
