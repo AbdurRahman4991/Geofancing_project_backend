@@ -56,6 +56,7 @@ use App\Http\Controllers\Api\Organization\NatureOfEmploymentController;
 use App\Http\Controllers\Api\Organization\BusinessUnitController;
 use App\Http\Controllers\Api\MealManagementModule\MealTypeController;
 use App\Http\Controllers\Api\MealManagementModule\MealMenuController;
+use App\Http\Controllers\Api\MealManagementModule\MealPricingController;
 use App\Http\Controllers\Api\MealManagementModule\MealBookingController;
 
 Route::post('/register', [AuthController::class, 'register']);
@@ -113,6 +114,7 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::apiResource('business-units', BusinessUnitController::class);
     Route::apiResource('meal-types', MealTypeController::class);
     Route::apiResource('meal-menus', MealMenuController::class);
+    Route::apiResource('meal-pricings', MealPricingController::class);
     Route::get('meal-bookings', [MealBookingController::class, 'index']);
     Route::post('meal-bookings', [MealBookingController::class, 'store']);
     Route::post('meal-bookings/bulk', [MealBookingController::class, 'storeMultiple']);

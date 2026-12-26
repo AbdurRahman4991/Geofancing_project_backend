@@ -5,6 +5,7 @@ namespace App\Services\MealManagementModule;
 use App\Models\MealBooking;
 use App\Models\MealType;
 use App\Models\User;
+use App\Traits\ScopesCompanyAccess;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Support\Collection;
@@ -13,6 +14,8 @@ use Illuminate\Validation\ValidationException;
 
 class MealBookingService
 {
+    use ScopesCompanyAccess;
+
     public function getAll(User $viewer, array $filters = []): array
     {
         $period = $filters['period'] ?? (empty($filters['search']) ? 'daily' : 'all');
@@ -150,19 +153,18 @@ class MealBookingService
     private function visibleBookings(User $viewer): Builder
     {
         $query = MealBooking::query();
+        $this->scopeToCurrentCompany($query);
 
         if ($viewer->hasRole('Super-Admin')) {
             return $query;
         }
-
-        $companyId = $viewer->company_id ?? $viewer->employee?->company_id;
         $isCompanyAdmin = $viewer->hasAnyRole(['Company Admin', 'admin', 'Admin']);
 
-        if ($isCompanyAdmin && $companyId) {
-            return $query->where('company_id', $companyId);
+        if ($isCompanyAdmin) {
+            return $query;
         }
 
-        return $query->where('user_id', $viewer->id);
+        return $query->where('meal_bookings.user_id', $viewer->id);
     }
 
     private function applyListingFilters(Builder $query, array $filters): Builder
