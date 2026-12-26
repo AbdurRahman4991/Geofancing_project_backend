@@ -3,293 +3,202 @@
 namespace App\Services\MealManagementModule;
 
 use App\Models\MealBooking;
-use App\Models\MealBookingSubscription;
-use App\Models\MealMenu;
 use App\Models\MealType;
-use App\Traits\ScopesCompanyAccess;
+use App\Models\User;
 use Carbon\CarbonImmutable;
 use Illuminate\Database\Eloquent\Builder;
-use Illuminate\Http\Request;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
-use Illuminate\Validation\Rule;
 use Illuminate\Validation\ValidationException;
 
 class MealBookingService
 {
-    use ScopesCompanyAccess;
-
-    public function index(Request $request)
+    public function getAll(User $viewer, array $filters = []): array
     {
-        $month = $request->validate([
-            'month' => ['sometimes', 'date_format:Y-m'],
-        ])['month'] ?? now($this->timezone())->format('Y-m');
+        $period = $filters['period'] ?? (empty($filters['search']) ? 'daily' : 'all');
+        [$startDate, $endDate] = $this->periodBounds($period);
 
-        [$start, $end] = $this->monthBounds($month);
-        $user = $request->user();
-        $companyId = $this->companyId($request);
-        $query = MealBooking::query();
-        $this->scopeToCurrentCompany($query);
-
-        return $query->where('company_id', $companyId)
-            ->where('user_id', $user->id)
-            ->whereBetween('booking_date', [$start->toDateString(), $end->toDateString()])
-            ->with('mealMenu.mealType:id,name')
-            ->orderBy('booking_date')
-            ->orderBy('meal_menu_id')
-            ->get();
-    }
-
-    public function options(Request $request): array
-    {
-        $month = $request->validate([
-            'month' => ['sometimes', 'date_format:Y-m'],
-        ])['month'] ?? now($this->timezone())->format('Y-m');
-        [$start, $end] = $this->monthBounds($month);
-        $menus = MealMenu::query()
-            ->where('company_id', $this->companyId($request))
-            ->where('status', 'active')
-            ->whereBetween('menu_date', [$start->toDateString(), $end->toDateString()])
-            ->with('mealType:id,name')
-            ->orderBy('menu_date')
-            ->get()
-            ->reject(fn (MealMenu $menu) => $menu->menu_date->isSaturday());
-
-        return $menus->groupBy('meal_type_id')->map(function ($items) {
-            $type = $items->first()->mealType;
-
-            return [
-                'meal_type_id' => $type->id,
-                'meal_type' => $type->name,
-                'menus' => $items->map(fn (MealMenu $menu) => [
-                    'meal_menu_id' => $menu->id,
-                    'date' => $menu->menu_date->toDateString(),
-                    'description' => $menu->description,
-                    'price' => $menu->price,
-                ])->values(),
-            ];
-        })->values()->all();
-    }
-
-    public function confirmMonth(Request $request): array
-    {
-        $companyId = $this->companyId($request);
-        $data = $request->validate([
-            'meal_type_id' => [
-                'required',
-                'integer',
-                Rule::exists('meal_types', 'id')->where('company_id', $companyId),
-            ],
-        ]);
-        $user = $request->user();
-        $mealType = MealType::query()->where('company_id', $companyId)->findOrFail($data['meal_type_id']);
-
-        DB::transaction(function () use ($user, $companyId, $mealType) {
-            MealBookingSubscription::updateOrCreate(
-                ['company_id' => $companyId, 'user_id' => $user->id],
-                ['meal_type_id' => $mealType->id, 'is_active' => true],
-            );
-
-            $this->cancelOtherMealTypesForCurrentMonth($companyId, (int) $user->id, (int) $mealType->id);
-            $this->generateForUserMonth($companyId, (int) $user->id, (int) $mealType->id, now($this->timezone())->toImmutable());
-        });
-
-        return [
-            'auto_booking' => true,
-            'meal_type' => ['id' => $mealType->id, 'name' => $mealType->name],
-            'message' => 'Monthly meal booking confirmed for the selected meal type.',
-        ];
-    }
-
-    public function bookDay(Request $request): MealBooking
-    {
-        $companyId = $this->companyId($request);
-        $data = $request->validate([
-            'meal_type_id' => [
-                'required',
-                'integer',
-                Rule::exists('meal_types', 'id')->where('company_id', $companyId),
-            ],
-            'booking_date' => ['required', 'date_format:Y-m-d'],
-        ]);
-        $date = CarbonImmutable::parse($data['booking_date'], $this->timezone());
-        $now = now($this->timezone());
-
-        if ($date->isSaturday()) {
-            throw ValidationException::withMessages(['booking_date' => 'Meal booking is not available on Saturday.']);
-        }
-        if ($date->startOfDay()->lessThan($now->startOfDay()) || ($date->isToday() && $now->greaterThanOrEqualTo($date->setTime(10, 0)))) {
-            throw ValidationException::withMessages(['booking_date' => 'Same-day meal booking is available only before 10:00 AM.']);
-        }
-
-        $menu = MealMenu::query()
-            ->where('company_id', $companyId)
-            ->where('meal_type_id', $data['meal_type_id'])
-            ->whereDate('menu_date', $data['booking_date'])
-            ->where('status', 'active')
-            ->firstOrFail();
-
-        $booking = MealBooking::query()->updateOrCreate(
-            [
-                'company_id' => $companyId,
-                'user_id' => $request->user()->id,
-                'meal_menu_id' => $menu->id,
-            ],
-            ['booking_date' => $data['booking_date'], 'status' => 'booked'],
+        $summaryQuery = $this->applyListingFilters(
+            $this->visibleBookings($viewer),
+            $filters,
         );
-        $this->cancelOtherMealTypesOnDate($companyId, (int) $request->user()->id, (int) $data['meal_type_id'], $data['booking_date']);
+        if ($startDate && $endDate) {
+            $summaryQuery->whereBetween('booking_date', [$startDate, $endDate]);
+        }
 
-        return $booking->load('mealMenu.mealType:id,name');
-    }
+        $totalMeal = (clone $summaryQuery)->sum('quantity');
+        $typeWiseMeal = (clone $summaryQuery)
+            ->select('meal_type_id')
+            ->selectRaw('SUM(quantity) as total_meal')
+            ->with('mealType:id,name')
+            ->groupBy('meal_type_id')
+            ->get()
+            ->map(fn (MealBooking $booking) => [
+                'meal_type_id' => $booking->meal_type_id,
+                'meal_type' => $booking->mealType?->name,
+                'total_meal' => (int) $booking->total_meal,
+            ])
+            ->values();
 
-    public function disableMonthly(Request $request): array
-    {
-        MealBookingSubscription::query()
-            ->where('company_id', $this->companyId($request))
-            ->where('user_id', $request->user()->id)
-            ->update(['is_active' => false]);
+        $bookings = (clone $summaryQuery)->with(['user:id,name,email', 'mealType:id,name'])
+            ->orderByDesc('booking_date')
+            ->orderByDesc('id')
+            ->paginate($filters['per_page'] ?? 10)
+            ->withQueryString();
 
         return [
-            'auto_booking' => false,
-            'message' => 'Monthly meal auto booking is disabled.',
+            'summary' => [
+                'period' => $period ?? 'all',
+                'total_meal' => (int) $totalMeal,
+                'type_wise_meal' => $typeWiseMeal,
+            ],
+            'bookings' => $bookings,
         ];
     }
 
-    public function cancel(Request $request, int $id): MealBooking
+    public function create(array $data, User $creator): MealBooking
     {
-        $companyId = $this->companyId($request);
-        $query = MealBooking::query();
-        $this->scopeToCurrentCompany($query);
-        $booking = $query->where('company_id', $companyId)
-            ->where('user_id', $request->user()->id)
-            ->findOrFail($id);
+        [$bookingUser, $bookingCompanyId, $mealType] = $this->bookingContext($data, $creator);
 
-        $cutoff = CarbonImmutable::parse($booking->booking_date->toDateString(), $this->timezone())
-            ->setTime(10, 0);
-        if (now($this->timezone())->greaterThanOrEqualTo($cutoff)) {
+        return MealBooking::query()->create([
+            'company_id' => $bookingCompanyId,
+            'user_id' => $bookingUser->id,
+            'meal_type_id' => $mealType->id,
+            'booking_date' => $data['booking_date'],
+            'quantity' => $data['quantity'],
+            'status' => $data['status'],
+        ])->load(['mealType:id,name', 'user:id,name,email']);
+    }
+
+    public function createMultiple(array $data, User $creator): Collection
+    {
+        [$bookingUser, $bookingCompanyId, $mealType] = $this->bookingContext($data, $creator);
+
+        $existingDates = MealBooking::query()
+            ->where('company_id', $bookingCompanyId)
+            ->where('user_id', $bookingUser->id)
+            ->where('meal_type_id', $mealType->id)
+            ->whereIn('booking_date', $data['booking_dates'])
+            ->pluck('booking_date')
+            ->map(fn ($date) => (string) $date)
+            ->all();
+
+        if ($existingDates) {
             throw ValidationException::withMessages([
-                'booking' => 'Meal booking can only be turned off before 10:00 AM on the booking date.',
+                'booking_dates' => 'A booking already exists for these dates: ' . implode(', ', $existingDates),
             ]);
         }
 
-        if ($booking->status !== 'cancelled') {
-            $booking->update(['status' => 'cancelled']);
-        }
+        return DB::transaction(function () use ($data, $bookingUser, $bookingCompanyId, $mealType) {
+            foreach ($data['booking_dates'] as $date) {
+                MealBooking::query()->create([
+                    'company_id' => $bookingCompanyId,
+                    'user_id' => $bookingUser->id,
+                    'meal_type_id' => $mealType->id,
+                    'booking_date' => $date,
+                    'quantity' => $data['quantity'],
+                    'status' => $data['status'],
+                ]);
+            }
 
-        return $booking->load('mealMenu.mealType:id,name');
+            return MealBooking::query()
+                ->where('company_id', $bookingCompanyId)
+                ->where('user_id', $bookingUser->id)
+                ->where('meal_type_id', $mealType->id)
+                ->whereIn('booking_date', $data['booking_dates'])
+                ->with(['mealType:id,name', 'user:id,name,email'])
+                ->orderBy('booking_date')
+                ->get();
+        });
     }
 
-    public function generateCurrentMonth(): int
+    public function updateBooking(int $id, array $data, User $viewer): MealBooking
     {
-        $month = now($this->timezone())->toImmutable();
-        $count = 0;
+        $booking = $this->visibleBookings($viewer)->whereKey($id)->firstOrFail();
+        $booking->update($data);
 
-        MealBookingSubscription::query()
-            ->where('is_active', true)
-            ->whereNotNull('meal_type_id')
-            ->orderBy('id')
-            ->chunkById(200, function ($subscriptions) use ($month, &$count) {
-                foreach ($subscriptions as $subscription) {
-                    $count += $this->generateForUserMonth(
-                        (int) $subscription->company_id,
-                        (int) $subscription->user_id,
-                        (int) $subscription->meal_type_id,
-                        $month,
-                    );
-                }
-            });
-
-        return $count;
+        return $booking->refresh()->load(['mealType:id,name', 'user:id,name,email']);
     }
 
-    private function generateForUserMonth(int $companyId, int $userId, int $mealTypeId, CarbonImmutable $month): int
+    private function bookingContext(array $data, User $creator): array
     {
-        [$start, $end] = $this->monthBounds($month->format('Y-m'));
-        if ($month->isSameMonth(now($this->timezone()))) {
-            $start = $start->greaterThan(now($this->timezone())->startOfDay()->toImmutable())
-                ? $start
-                : now($this->timezone())->startOfDay()->toImmutable();
+        $bookingUser = User::query()->with('employee')->findOrFail($data['user_id']);
+        $bookingCompanyId = $bookingUser->company_id ?? $bookingUser->employee?->company_id;
+        $creatorCompanyId = $creator->company_id ?? $creator->employee?->company_id;
+        $isSuperAdmin = $creator->hasRole('Super-Admin');
+
+        if (!$bookingCompanyId || (!$isSuperAdmin && (int) $creatorCompanyId !== (int) $bookingCompanyId)) {
+            throw ValidationException::withMessages([
+                'user_id' => 'The selected user must belong to your company.',
+            ]);
         }
-        $menus = MealMenu::query()
-            ->where('company_id', $companyId)
-            ->where('meal_type_id', $mealTypeId)
+
+        $mealType = MealType::query()
+            ->where('company_id', $bookingCompanyId)
             ->where('status', 'active')
-            ->whereBetween('menu_date', [$start->toDateString(), $end->toDateString()])
-            ->get(['id', 'menu_date']);
+            ->find($data['meal_type_id']);
 
-        $rows = [];
-        foreach ($menus as $menu) {
-            if ($menu->menu_date->isSaturday()) {
-                continue;
-            }
-            $bookingDate = CarbonImmutable::parse($menu->menu_date->toDateString(), $this->timezone());
-            $localNow = now($this->timezone());
-            if ($bookingDate->startOfDay()->lessThan($localNow->startOfDay()) || ($bookingDate->isToday() && $localNow->greaterThanOrEqualTo($bookingDate->setTime(10, 0)))) {
-                continue;
-            }
-
-            $rows[] = [
-                'company_id' => $companyId,
-                'user_id' => $userId,
-                'meal_menu_id' => $menu->id,
-                'booking_date' => $menu->menu_date->toDateString(),
-                'status' => 'booked',
-                'created_at' => now($this->timezone()),
-                'updated_at' => now($this->timezone()),
-            ];
+        if (!$mealType) {
+            throw ValidationException::withMessages([
+                'meal_type_id' => 'The selected meal type is not active for the user\'s company.',
+            ]);
         }
 
-        return $rows ? MealBooking::query()->insertOrIgnore($rows) : 0;
+        return [$bookingUser, $bookingCompanyId, $mealType];
     }
 
-    private function cancelOtherMealTypesForCurrentMonth(int $companyId, int $userId, int $selectedMealTypeId): void
+    private function visibleBookings(User $viewer): Builder
     {
-        $now = now($this->timezone());
-        $query = MealBooking::query()
-            ->where('company_id', $companyId)
-            ->where('user_id', $userId)
-            ->where('status', 'booked')
-            ->whereHas('mealMenu', fn (Builder $menu) => $menu->where('meal_type_id', '<>', $selectedMealTypeId))
-            ->whereDate('booking_date', '>=', $now->toDateString());
+        $query = MealBooking::query();
 
-        if ($now->hour >= 10) {
-            $query->whereDate('booking_date', '>', $now->toDateString());
+        if ($viewer->hasRole('Super-Admin')) {
+            return $query;
         }
 
-        $query->update(['status' => 'cancelled', 'updated_at' => $now]);
+        $companyId = $viewer->company_id ?? $viewer->employee?->company_id;
+        $isCompanyAdmin = $viewer->hasAnyRole(['Company Admin', 'admin', 'Admin']);
+
+        if ($isCompanyAdmin && $companyId) {
+            return $query->where('company_id', $companyId);
+        }
+
+        return $query->where('user_id', $viewer->id);
     }
 
-    private function cancelOtherMealTypesOnDate(int $companyId, int $userId, int $selectedMealTypeId, string $date): void
+    private function applyListingFilters(Builder $query, array $filters): Builder
     {
-        MealBooking::query()
-            ->where('company_id', $companyId)
-            ->where('user_id', $userId)
-            ->where('booking_date', $date)
-            ->where('status', 'booked')
-            ->whereHas('mealMenu', fn (Builder $menu) => $menu->where('meal_type_id', '<>', $selectedMealTypeId))
-            ->update(['status' => 'cancelled', 'updated_at' => now($this->timezone())]);
+        if (array_key_exists('status', $filters)) {
+            $query->where('status', $filters['status']);
+        }
+        if (!empty($filters['meal_type_id'])) {
+            $query->where('meal_type_id', $filters['meal_type_id']);
+        }
+        if (!empty($filters['search'])) {
+            $search = trim($filters['search']);
+            $query->where(function (Builder $builder) use ($search) {
+                $builder->where('booking_date', 'like', "%{$search}%")
+                    ->orWhereHas('mealType', fn (Builder $mealType) => $mealType->where('name', 'like', "%{$search}%"));
+            });
+        }
+
+        return $query;
     }
 
-    private function monthBounds(string $month): array
+    private function periodBounds(?string $period): array
     {
-        $start = CarbonImmutable::createFromFormat('Y-m-d', $month . '-01', $this->timezone())->startOfMonth();
+        if (!$period) {
+            return [null, null];
+        }
 
-        return [$start, $start->endOfMonth()];
-    }
+        $now = CarbonImmutable::now(config('app.timezone'));
+        [$start, $end] = match ($period) {
+            'all' => [null, null],
+            'daily' => [$now->startOfDay(), $now->endOfDay()],
+            'weekly' => [$now->startOfWeek(), $now->endOfWeek()],
+            'monthly' => [$now->startOfMonth(), $now->endOfMonth()],
+            'yearly' => [$now->startOfYear(), $now->endOfYear()],
+        };
 
-    private function timezone(): string
-    {
-        return config('meals.booking_timezone', 'Asia/Dhaka');
-    }
-
-    private function companyId(Request $request): int
-    {
-        $user = $request->user();
-        $companyId = $user?->hasRole('Super-Admin')
-            ? ($request->input('company_id') ?? $request->query('company_id'))
-            : ($user?->company_id ?? $user?->employee?->company_id);
-
-        abort_unless($companyId, 422, 'A company_id is required for this account.');
-
-        return (int) $companyId;
+        return [$start->toDateString(), $end->toDateString()];
     }
 }

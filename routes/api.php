@@ -114,11 +114,9 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::apiResource('meal-types', MealTypeController::class);
     Route::apiResource('meal-menus', MealMenuController::class);
     Route::get('meal-bookings', [MealBookingController::class, 'index']);
-    Route::get('meal-bookings/options', [MealBookingController::class, 'options']);
-    Route::post('meal-bookings/month/confirm', [MealBookingController::class, 'confirmMonth']);
-    Route::post('meal-bookings/day', [MealBookingController::class, 'bookDay']);
-    Route::delete('meal-bookings/subscription', [MealBookingController::class, 'disableMonthly']);
-    Route::patch('meal-bookings/{id}/cancel', [MealBookingController::class, 'cancel']);
+    Route::post('meal-bookings', [MealBookingController::class, 'store']);
+    Route::post('meal-bookings/bulk', [MealBookingController::class, 'storeMultiple']);
+    Route::patch('meal-bookings/{id}', [MealBookingController::class, 'update']);
     Route::apiResource('nature-of-employments', NatureOfEmploymentController::class);
     Route::apiResource('designations', DesignationController::class);
     Route::apiResource('categories', CategoryController::class);

@@ -7,13 +7,24 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 
 class MealBooking extends Model
 {
-    protected $fillable = ['company_id', 'user_id', 'meal_menu_id', 'booking_date', 'status'];
+    protected $fillable = [
+        'company_id',
+        'user_id',
+        'meal_type_id',
+        'booking_date',
+        'quantity',
+        'status',
+    ];
 
-    protected $casts = ['booking_date' => 'date:Y-m-d'];
+    protected $casts = [
+        'booking_date' => 'date:Y-m-d',
+        'quantity' => 'integer',
+        'status' => 'boolean',
+    ];
 
-    public function mealMenu(): BelongsTo
+    public function mealType(): BelongsTo
     {
-        return $this->belongsTo(MealMenu::class);
+        return $this->belongsTo(MealType::class);
     }
 
     public function user(): BelongsTo
