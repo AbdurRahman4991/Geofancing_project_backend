@@ -58,6 +58,7 @@ use App\Http\Controllers\Api\MealManagementModule\MealTypeController;
 use App\Http\Controllers\Api\MealManagementModule\MealMenuController;
 use App\Http\Controllers\Api\MealManagementModule\MealPricingController;
 use App\Http\Controllers\Api\MealManagementModule\MealBookingController;
+use App\Http\Controllers\Api\MealManagementModule\MealBillingController;
 
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
@@ -115,6 +116,13 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::apiResource('meal-types', MealTypeController::class);
     Route::apiResource('meal-menus', MealMenuController::class);
     Route::apiResource('meal-pricings', MealPricingController::class);
+    Route::get('meal-bills', [MealBillingController::class, 'index']);
+    Route::get('meal-bills/transactions', [MealBillingController::class, 'transactions']);
+    Route::post('meal-bills/generate', [MealBillingController::class, 'generate']);
+    Route::post('meal-bills/advance', [MealBillingController::class, 'advance']);
+    Route::get('meal-bills/{id}', [MealBillingController::class, 'show']);
+    Route::post('meal-bills/{id}/payments', [MealBillingController::class, 'collect']);
+    Route::post('meal-bills/{id}/refunds', [MealBillingController::class, 'refund']);
     Route::get('meal-bookings', [MealBookingController::class, 'index']);
     Route::post('meal-bookings', [MealBookingController::class, 'store']);
     Route::post('meal-bookings/bulk', [MealBookingController::class, 'storeMultiple']);
