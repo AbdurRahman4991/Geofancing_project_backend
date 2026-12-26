@@ -14,6 +14,7 @@ class MenuService
     {
         $query = Menu::query()->with(['module:id,name,code,sort_order', 'parent:id,name,code'])
             ->orderBy('sort_order')->orderBy('name');
+        $this->scopeToAssignedModules($query);
 
         if ($request->filled('module_id')) {
             $query->where('module_id', $request->integer('module_id'));
@@ -42,7 +43,9 @@ class MenuService
 
     public function show(int $id): Menu
     {
-        return Menu::with(['module:id,name,code', 'parent:id,name,code', 'children'])->findOrFail($id);
+        $query = Menu::with(['module:id,name,code', 'parent:id,name,code', 'children']);
+        $this->scopeToAssignedModules($query);
+        return $query->findOrFail($id);
     }
 
     public function update(Request $request, int $id): Menu
@@ -100,5 +103,18 @@ class MenuService
             }
             $parent = $parent->parent_id ? Menu::find($parent->parent_id) : null;
         }
+    }
+
+    private function scopeToAssignedModules(Builder $query): void
+    {
+        $user = auth()->user();
+        if ($user?->hasAnyRole(['Super-Admin', 'super-admin'])) {
+            return;
+        }
+
+        $companyId = $user?->company_id ?? $user?->employee?->company_id;
+        $query->whereHas('module.companyAssignments', fn (Builder $assignment) =>
+            $assignment->where('company_id', $companyId ?? 0)
+        );
     }
 }

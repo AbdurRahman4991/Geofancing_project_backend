@@ -13,6 +13,7 @@ class ModuleController extends Controller
     {
         $this->authorizeAction('view');
         $query = Module::query()->orderBy('sort_order')->orderBy('name');
+        $this->scopeToAssignedModules($query);
         if ($request->has('is_active')) {
             $query->where('is_active', $request->boolean('is_active'));
         }
@@ -38,7 +39,9 @@ class ModuleController extends Controller
     public function show(int $module)
     {
         $this->authorizeAction('view');
-        return response()->json(['data' => Module::findOrFail($module)]);
+        $query = Module::query();
+        $this->scopeToAssignedModules($query);
+        return response()->json(['data' => $query->findOrFail($module)]);
     }
 
     public function update(Request $request, int $module)
@@ -81,5 +84,16 @@ class ModuleController extends Controller
             403,
             'You do not have permission to ' . $action . ' modules.'
         );
+    }
+
+    private function scopeToAssignedModules($query): void
+    {
+        $user = auth()->user();
+        if ($user?->hasAnyRole(['Super-Admin', 'super-admin'])) {
+            return;
+        }
+
+        $companyId = $user?->company_id ?? $user?->employee?->company_id;
+        $query->whereHas('companyAssignments', fn ($assignment) => $assignment->where('company_id', $companyId ?? 0));
     }
 }
