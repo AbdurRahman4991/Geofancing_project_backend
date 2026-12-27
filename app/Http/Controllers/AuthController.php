@@ -102,9 +102,9 @@ class AuthController extends Controller
         $request->validate([
             'email'     => 'required|email',
             'password'  => 'required|string',
-            'device_id' => 'required|string',
-            'latitude'  => 'required|string',
-            'longitude' => 'required|string',
+            'device_id' => 'nullable|string',
+            'latitude'  => 'nullable|string',
+            'longitude' => 'nullable|string',
         ]);
         $user = User::select([
             'id',
