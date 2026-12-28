@@ -18,7 +18,7 @@ class MealBookingController extends Controller
         $this->authorizeAction('view');
 
         $filters = $request->validate([
-            'status' => ['sometimes', 'boolean'],
+            'status' => ['sometimes', 'in:true,false,1,0'],
             'period' => ['sometimes', 'nullable', 'in:all,daily,weekly,monthly,yearly'],
             'search' => ['sometimes', 'nullable', 'string', 'max:255'],
             'meal_type_id' => ['sometimes', 'nullable', 'integer', 'exists:meal_types,id'],

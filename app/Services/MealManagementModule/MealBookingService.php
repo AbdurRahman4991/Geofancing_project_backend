@@ -16,52 +16,276 @@ class MealBookingService
 {
     use ScopesCompanyAccess;
 
+    // public function getAll(User $viewer, array $filters = []): array
+    // {
+    //     $period = $filters['period'] ?? (empty($filters['search']) ? 'daily' : 'all');
+    //     [$startDate, $endDate] = $this->periodBounds($period);
+
+    //     $listingQuery = $this->applyListingFilters(
+    //         $this->visibleBookings($viewer),
+    //         $filters,
+    //     );
+    //     if ($startDate && $endDate) {
+    //         $listingQuery->whereBetween('booking_date', [$startDate, $endDate]);
+    //     }
+
+    //     // Counts represent confirmed bookings only. The booking list includes
+    //     // both statuses unless the caller explicitly filters by status.
+    //     $summaryFilters = $filters;
+    //     unset($summaryFilters['status']);
+    //     $summaryQuery = $this->applyListingFilters(
+    //         $this->visibleBookings($viewer)->where('status', true),
+    //         $summaryFilters,
+    //     );
+    //     if ($startDate && $endDate) {
+    //         $summaryQuery->whereBetween('booking_date', [$startDate, $endDate]);
+    //     }
+
+    //     $totalMeal = (clone $summaryQuery)->sum('quantity');
+    //     $typeWiseMeal = (clone $summaryQuery)
+    //         ->select('meal_type_id')
+    //         ->selectRaw('SUM(quantity) as total_meal')
+    //         ->with('mealType:id,name')
+    //         ->groupBy('meal_type_id')
+    //         ->get()
+    //         ->map(fn (MealBooking $booking) => [
+    //             'meal_type_id' => $booking->meal_type_id,
+    //             'meal_type' => $booking->mealType?->name,
+    //             'total_meal' => (int) $booking->total_meal,
+    //         ])
+    //         ->values();
+
+    //     $bookings = (clone $listingQuery)->with(['user:id,name,email', 'mealType:id,name'])
+    //         ->orderByDesc('booking_date')
+    //         ->orderByDesc('id')
+    //         ->paginate($filters['per_page'] ?? 10)
+    //         ->withQueryString();
+
+    //     return [
+    //         'summary' => [
+    //             'period' => $period ?? 'all',
+    //             'total_meal' => (int) $totalMeal,
+    //             'type_wise_meal' => $typeWiseMeal,
+    //         ],
+    //         'bookings' => $bookings,
+    //     ];
+    // }
+
+
+    
     public function getAll(User $viewer, array $filters = []): array
     {
         $period = $filters['period'] ?? (empty($filters['search']) ? 'daily' : 'all');
+
         [$startDate, $endDate] = $this->periodBounds($period);
 
-        $summaryQuery = $this->applyListingFilters(
+        // 1. Booking listing query
+        $listingQuery = $this->applyListingFilters(
             $this->visibleBookings($viewer),
             $filters,
         );
+
+        if ($startDate && $endDate) {
+            $listingQuery->whereBetween('booking_date', [$startDate, $endDate]);
+        }
+
+        // 2. Summary query: confirmed bookings only
+        $summaryFilters = $filters;
+        unset($summaryFilters['status']);
+
+        $summaryQuery = $this->applyListingFilters(
+            $this->visibleBookings($viewer)->where('status', true),
+            $summaryFilters,
+        );
+
         if ($startDate && $endDate) {
             $summaryQuery->whereBetween('booking_date', [$startDate, $endDate]);
         }
 
+        // 3. Total meal
         $totalMeal = (clone $summaryQuery)->sum('quantity');
-        $typeWiseMeal = (clone $summaryQuery)
-            ->select('meal_type_id')
-            ->selectRaw('SUM(quantity) as total_meal')
-            ->with('mealType:id,name')
-            ->groupBy('meal_type_id')
-            ->get()
-            ->map(fn (MealBooking $booking) => [
-                'meal_type_id' => $booking->meal_type_id,
-                'meal_type' => $booking->mealType?->name,
-                'total_meal' => (int) $booking->total_meal,
-            ])
-            ->values();
 
-        $bookings = (clone $summaryQuery)->with(['user:id,name,email', 'mealType:id,name'])
+        // 3.1 Total Off Meals
+        $offMealQuery = $this->applyListingFilters(
+            $this->visibleBookings($viewer)->where('status', false),
+            $summaryFilters,
+        );
+
+        if ($startDate && $endDate) {
+            $offMealQuery->whereBetween('booking_date', [$startDate, $endDate]);
+        }
+
+        $totalOffMeal = (clone $offMealQuery)->sum('quantity');
+
+        // 4. Get confirmed booking records
+        $summaryBookings = (clone $summaryQuery)
+            ->with('mealType:id,name')
+            ->get([
+                'id',
+                'company_id',
+                'meal_type_id',
+                'booking_date',
+                'quantity',
+            ]);
+
+        // 5. Get paginated bookings
+        $bookings = (clone $listingQuery)
+            ->with([
+                'user:id,name,email',
+                'mealType:id,name',
+            ])
             ->orderByDesc('booking_date')
             ->orderByDesc('id')
             ->paginate($filters['per_page'] ?? 10)
             ->withQueryString();
 
+        // 6. Collect company IDs
+        $companyIds = $summaryBookings
+            ->pluck('company_id')
+            ->merge($bookings->getCollection()->pluck('company_id'))
+            ->unique()
+            ->values();
+
+        // 7. Get monthly meal pricing
+        $pricingRows = \Illuminate\Support\Facades\DB::table('meal_pricings')
+            ->whereIn('company_id', $companyIds)
+            ->get([
+                'company_id',
+                'year',
+                'month',
+                'vip_price',
+                'normal_price',
+            ]);
+
+        // Create pricing lookup
+        $pricingMap = [];
+
+        foreach ($pricingRows as $pricing) {
+            $key = "{$pricing->company_id}_{$pricing->year}_{$pricing->month}";
+
+            $pricingMap[$key] = [
+                'vip_price' => (float) $pricing->vip_price,
+                'normal_price' => (float) $pricing->normal_price,
+            ];
+        }
+
+        // 8. Calculate meal price
+        $getMealPrice = function ($booking) use ($pricingMap) {
+
+            $date = \Carbon\Carbon::parse($booking->booking_date);
+
+            $key = "{$booking->company_id}_{$date->year}_{$date->month}";
+
+            $pricing = $pricingMap[$key] ?? null;
+
+            if (!$pricing) {
+                return 0;
+            }
+
+            $mealType = strtolower($booking->mealType?->name ?? '');
+
+            return match ($mealType) {
+                'vip' => $pricing['vip_price'],
+                'normal' => $pricing['normal_price'],
+                default => 0,
+            };
+        };
+
+        // 9. Type-wise meal summary
+        $typeWiseData = [];
+
+        foreach ($summaryBookings as $booking) {
+
+            $mealTypeId = $booking->meal_type_id;
+            $quantity = (int) $booking->quantity;
+            $price = $getMealPrice($booking);
+            $amount = $quantity * $price;
+
+            if (!isset($typeWiseData[$mealTypeId])) {
+                $typeWiseData[$mealTypeId] = [
+                    'meal_type_id' => $mealTypeId,
+                    'meal_type' => $booking->mealType?->name,
+                    'total_meal' => 0,
+                    'amount' => 0,
+                ];
+            }
+
+            $typeWiseData[$mealTypeId]['total_meal'] += $quantity;
+            $typeWiseData[$mealTypeId]['amount'] += $amount;
+        }
+
+        $typeWiseMeal = collect(array_values($typeWiseData))
+            ->map(function ($item) {
+                $item['amount'] = round($item['amount'], 2);
+
+                return $item;
+            })
+            ->values();
+
+        // 10. Total amount
+        $totalAmount = $typeWiseMeal->sum('amount');
+
+        // 11. Add price and amount to each booking
+        $bookings->getCollection()->transform(
+            function ($booking) use ($getMealPrice) {
+
+                $price = $getMealPrice($booking);
+
+                $booking->price = $price;
+                $booking->amount = round($booking->quantity * $price, 2);
+
+                return $booking;
+            }
+        );
+
+        // 12. Final response
         return [
             'summary' => [
-                'period' => $period ?? 'all',
+                'period' => $period,
                 'total_meal' => (int) $totalMeal,
+                'total_off_meal' => (int) $totalOffMeal,
+                'total_amount' => round($totalAmount, 2),
                 'type_wise_meal' => $typeWiseMeal,
             ],
             'bookings' => $bookings,
         ];
     }
 
+
+
+    // public function create(array $data, User $creator): MealBooking
+    // {
+    //     [$bookingUser, $bookingCompanyId, $mealType] = $this->bookingContext($data, $creator);
+
+    //     return MealBooking::query()->create([
+    //         'company_id' => $bookingCompanyId,
+    //         'user_id' => $bookingUser->id,
+    //         'meal_type_id' => $mealType->id,
+    //         'booking_date' => $data['booking_date'],
+    //         'quantity' => $data['quantity'],
+    //         'status' => $data['status'],
+    //     ])->load(['mealType:id,name', 'user:id,name,email']);
+    // }
+
     public function create(array $data, User $creator): MealBooking
     {
         [$bookingUser, $bookingCompanyId, $mealType] = $this->bookingContext($data, $creator);
+
+        // Check duplicate booking
+        $exists = MealBooking::query()
+            ->where('company_id', $bookingCompanyId)
+            ->where('user_id', $bookingUser->id)
+            ->where('meal_type_id', $mealType->id)
+            ->whereDate('booking_date', $data['booking_date'])
+            ->exists();
+
+        if ($exists) {
+            throw \Illuminate\Validation\ValidationException::withMessages([
+                'booking_date' => [
+                    'You have already booked this meal for the selected date.'
+                ],
+            ]);
+        }
 
         return MealBooking::query()->create([
             'company_id' => $bookingCompanyId,
@@ -72,6 +296,7 @@ class MealBookingService
             'status' => $data['status'],
         ])->load(['mealType:id,name', 'user:id,name,email']);
     }
+
 
     public function createMultiple(array $data, User $creator): Collection
     {
