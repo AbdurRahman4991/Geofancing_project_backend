@@ -59,6 +59,9 @@ use App\Http\Controllers\Api\MealManagementModule\MealMenuController;
 use App\Http\Controllers\Api\MealManagementModule\MealPricingController;
 use App\Http\Controllers\Api\MealManagementModule\MealBookingController;
 use App\Http\Controllers\Api\MealManagementModule\MealBillingController;
+use App\Http\Controllers\Api\MealManagementModule\MealReceiptController;
+use App\Http\Controllers\Api\Product\SupplierController;
+
 
 Route::post('/register', [AuthController::class, 'register']);
 Route::post('/login', [AuthController::class, 'login']);
@@ -171,6 +174,10 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::apiResource('employee-hierarchy-assignments', EmployeeHierarchyAssignController::class );
     Route::get('roles/{roleId}/permissions',[RoleController::class, 'getRolePermissions']);
 
+    // Inventory //
+
+    Route::apiResource('suppliers', SupplierController::class);
+
     // Report 
     Route::get('/report-market-visits', [MarketVisitReport::class, 'index']);
     Route::get('/report-attendances',[AttendanceReportController::class, 'index'] );   
@@ -178,5 +185,8 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     Route::get('/reports/monthly-performance', [MonthlyPerformanceController::class, 'index']);
     Route::get('/reports/employee',[EmployeeRegistrationReportController::class, 'index']);
     Route::get('/reports/customer-ledger', [CustomerLedgerReportController::class, 'index']);
+    // Meal management recept    
+    Route::get('/meal-receipts/monthly-pdf',[MealReceiptController::class, 'monthlyPdf']);
+    
           
 });
