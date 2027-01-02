@@ -61,6 +61,7 @@ use App\Http\Controllers\Api\MealManagementModule\MealBookingController;
 use App\Http\Controllers\Api\MealManagementModule\MealBillingController;
 use App\Http\Controllers\Api\MealManagementModule\MealReceiptController;
 use App\Http\Controllers\Api\Product\SupplierController;
+use App\Http\Controllers\Api\Product\WarehouseLocationController;
 
 
 Route::post('/register', [AuthController::class, 'register']);
@@ -177,6 +178,8 @@ Route::middleware('auth:sanctum', 'throttle:api-auth')->group(function () {
     // Inventory //
 
     Route::apiResource('suppliers', SupplierController::class);
+    Route::apiResource('warehouse-locations', WarehouseLocationController::class);
+    
 
     // Report 
     Route::get('/report-market-visits', [MarketVisitReport::class, 'index']);
